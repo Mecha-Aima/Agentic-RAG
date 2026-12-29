@@ -1,3 +1,4 @@
+from libs.embeddings.cpu import EMBEDDING_DIMENSIONS
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 from typing import List, Dict, Any
@@ -18,7 +19,7 @@ class QdrantIndexer:
             # 384 = BAAI/bge-small-en-v1.5 embedding size
             self.client.create_collection(
                 collection_name=self.collection_name,
-                vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
+                vectors_config=models.VectorParams(size=EMBEDDING_DIMENSIONS, distance=models.Distance.COSINE),
             )
         
     def write(self, batch: List[Dict[str, Any]]):

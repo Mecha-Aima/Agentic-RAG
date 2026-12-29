@@ -10,6 +10,8 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 from typing import List
 
+EMBEDDING_DIMENSIONS = 384
+
 _model = None
 
 

@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     ENV: str = "prod"
     LOG_LEVEL: str = "INFO"
+    INITIALIZE_LOCAL_STORES: bool = False
 
     # Database (RDS PostgreSQL free tier)
     DATABASE_URL: str
