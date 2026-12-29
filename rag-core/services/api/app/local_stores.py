@@ -11,6 +11,12 @@ async def initialize_local_stores() -> None:
     await neo4j_client.query(
         "CREATE FULLTEXT INDEX entity_index IF NOT EXISTS FOR (entity:Entity) ON EACH [entity.name]"
     )
+    indexes = await neo4j_client.query(
+        "SHOW FULLTEXT INDEXES YIELD name, labelsOrTypes, properties "
+        "WHERE name = 'entity_index' RETURN labelsOrTypes, properties"
+    )
+    if indexes != [{"labelsOrTypes": ["Entity"], "properties": ["name"]}]:
+        raise RuntimeError("entity_index must be a full-text index on :Entity(name)")
     await neo4j_client.query("CALL db.awaitIndex('entity_index', 60)")
 
     client = qdrant_client.client
