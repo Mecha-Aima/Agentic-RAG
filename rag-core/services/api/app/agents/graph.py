@@ -9,11 +9,10 @@ from services.api.app.agents.nodes.tool import tool_node
 workflow = StateGraph(AgentState)
 
 # 1. Define Nodes (The Logic Steps)
-# These functions (imported above) will be implemented in the 'nodes/' folder next
 workflow.add_node("planner", planner_node)       # Rewrites query / Decides steps
 workflow.add_node("tool", tool_node)
 workflow.add_node("retriever", retrieve_node)    # Hits Qdrant & Neo4j
-workflow.add_node("responder", generate_node)    # Calls Ray Serve LLM
+workflow.add_node("responder", generate_node)    # Calls the Groq LLM
 
 
 def route_after_planner(state: AgentState) -> str:

@@ -3,7 +3,7 @@ from typing import Dict, List
 from services.api.app.agents.state import AgentState
 from services.api.app.clients.qdrant import qdrant_client
 from services.api.app.clients.neo4j import neo4j_client
-from services.api.app.clients.ray_embed import embed_client # To be implemented
+from services.api.app.clients.cpu_embed import embed_client
 import logging
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ async def retrieve_node(state: AgentState) -> Dict:
     query = state["current_query"]
     logger.info(f"Retrieving context for: {query}")
 
-    # Step 1: Get Embedding for the query (Call Ray Serve)
+    # Step 1: Get Embedding for the query (CPU, in-process)
     # We await this because we need the vector for Qdrant
     query_vector = await embed_client.embed_query(query)
 

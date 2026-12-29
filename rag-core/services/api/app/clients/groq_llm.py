@@ -14,7 +14,7 @@ DEFAULT_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 class GroqLLMClient:
     """
-    Async Groq client (replaces Ray Serve + vLLM on free tier).
+    Async Groq client.
     """
 
     def __init__(self) -> None:
@@ -58,6 +58,4 @@ class GroqLLMClient:
         return response.choices[0].message.content or ""
 
 
-# Backward-compatible alias for type hints / imports
-RayLLMClient = GroqLLMClient
 llm_client = GroqLLMClient()

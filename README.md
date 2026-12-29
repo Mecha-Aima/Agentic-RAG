@@ -6,9 +6,12 @@ Production-oriented **Agentic Retrieval-Augmented Generation (RAG)** platform th
 - **Graph retrieval** (Neo4j knowledge graph)
 - **Agent orchestration** (LangGraph workflow)
 - **Streaming chat API** (FastAPI)
-- **Event-driven ingestion** (S3 → Lambda → Ray jobs)
+- **Event-driven ingestion** (S3 → Lambda → Ray Data job)
+- **LLM** via Groq (Llama 3.3 70B) for planning, answers and graph extraction, with CPU embeddings (`BAAI/bge-small-en-v1.5`)
 
-The repository is organized around `rag-core/` (application code), with root-level tooling for local development (`docker-compose.yml`, `.env.example`).
+The repository is organized around `rag-core/` (application code), with root-level tooling for local development (`docker-compose.yml`, `.env.example`, `Makefile`).
+
+> **Status:** the AWS deployment is shut down to avoid ongoing cost. The Terraform and Kubernetes code stays as a reference, and the stack runs locally with the steps below.
 
 ---
 
@@ -52,7 +55,7 @@ At query time, the API agent can combine vector context, graph context, and opti
     │   └── gateway/            # Redis Lua rate limit script
     ├── pipelines/              # Ray ingestion + Lambda job handlers
     ├── libs/                   # Shared embeddings/schemas/retry/utils
-    ├── deploy/                 # Kubernetes manifests
+    ├── deploy/                 # Kubernetes manifests (K3s on the EC2 host)
     └── infra/terraform/        # AWS infrastructure as code
 ```
 
@@ -77,6 +80,18 @@ At query time, the API agent can combine vector context, graph context, and opti
 - **Sandbox service** (`rag-core/services/sandbox`)
   - Executes Python in a separate process with timeout controls
   - Intended to run in an isolated network boundary
+
+---
+
+## Design notes: running it cheaply
+
+The original design served the LLM and embeddings with Ray Serve and vLLM. To fit a free-tier budget, the current version:
+
+- calls Groq for the LLM instead of hosting a model,
+- computes query embeddings on CPU inside the API process,
+- runs on one EC2 `t3.micro` with K3s (API, Qdrant, Redis, sandbox) and a single-node Ray head for ingestion,
+- keeps Postgres on RDS `db.t3.micro`, documents in S3 and the graph on Neo4j AuraDB Free,
+- sets an AWS Budgets alert at $1 a month.
 
 ---
 
@@ -119,6 +134,8 @@ From `rag-core/`:
 uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000 --env-file ../.env
 ```
 
+Shortcut from the repository root: `make up`, `make install`, `make dev`.
+
 Health endpoints:
 - `GET /health/liveness`
 - `GET /health/readiness`
@@ -150,7 +167,7 @@ From `rag-core/`:
 python -m pipelines.ingestion.main <bucket> <prefix>
 ```
 
-This scans `s3://<bucket>/<prefix>`, processes files, and updates both Qdrant and Neo4j.
+This scans `s3://<bucket>/<prefix>`, processes files, and updates both Qdrant and Neo4j. It runs as a Ray Data job on an existing Ray cluster (`ray.init(address="auto")`), so locally run `pip install "ray[data]==2.9.0"` and `ray start --head` first. It reads from S3, so it needs a bucket and AWS credentials.
 
 For event-driven ingestion in AWS, use `pipelines/jobs/s3_event_handler.py` with S3 notifications and Ray Job Submission API.
 
@@ -158,14 +175,11 @@ For event-driven ingestion in AWS, use `pipelines/jobs/s3_event_handler.py` with
 
 ## Deployment options
 
-- **Kubernetes manifests**: `rag-core/deploy/k8s/`
-- **Terraform (AWS)**: `rag-core/infra/terraform/`
+- **Terraform (AWS)**: `rag-core/infra/terraform/` (`make infra`). Creates a VPC, one EC2 `t3.micro` that installs K3s and a Ray head on boot, RDS Postgres, an S3 bucket with a Lambda that submits a Ray ingestion job for each new object, ECR repositories for the API and sandbox images, IAM roles and a budget alert.
+- **Kubernetes manifests**: `rag-core/deploy/k8s/` (`make deploy`). API, Qdrant, Redis and the sandbox with its network policy, applied to K3s on the EC2 host.
+- **Neo4j** runs outside AWS on AuraDB Free.
 
-Typical production shape:
-- API + optional in-cluster Redis/Qdrant on Kubernetes
-- Managed/external Postgres and/or Neo4j
-- S3 for document storage
-- Lambda trigger to submit ingestion jobs to Ray
+All of this creates billable resources, which is why the deployment is currently shut down.
 
 ---
 

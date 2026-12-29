@@ -1,39 +1,27 @@
-# Makefile
+.PHONY: help install up down dev infra deploy
 
-.PHONY: help install dev up down deploy test
 help:
- @echo "RAG Platform Commands:"
- @echo "  make install    - Install Python dependencies"
- @echo "  make dev        - Run FastAPI server locally"
- @echo "  make up         - Start local DBs (Docker)"
- @echo "  make down       - Stop local DBs"
- @echo "  make deploy     - Deploy to AWS EKS via Helm"
- @echo "  make infra      - Apply Terraform"
+	@echo "make install  - Install API dependencies"
+	@echo "make up       - Start local Postgres, Redis, Qdrant and Neo4j (Docker)"
+	@echo "make down     - Stop them"
+	@echo "make dev      - Run the FastAPI server locally with hot reload"
+	@echo "make infra    - Apply the AWS Terraform (creates billable resources)"
+	@echo "make deploy   - Apply the Kubernetes manifests to the current cluster (K3s on the EC2 host)"
+
 install:
- pip install -r services/api/requirements.txt
+	pip install -r rag-core/services/api/requirements.txt
 
-# Run Local Development Environment
 up:
- docker-compose up -d
+	docker compose up -d
+
 down:
- docker-compose down
+	docker compose down
 
-# Run the API locally (Hot Reload)
 dev:
- uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000 --env-file .env
+	cd rag-core && uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000 --env-file ../.env
 
-# Infrastructure
 infra:
- cd infra/terraform && terraform init && terraform apply
+	cd rag-core/infra/terraform && terraform init && terraform apply
 
-# Kubernetes Deployment
 deploy:
-
- # Update dependencies
- helm dependency update deploy/helm/api
-
- # Install/Upgrade
- helm upgrade --install api deploy/helm/api --namespace default
- helm upgrade --install ray-cluster kuberay/ray-cluster -f deploy/ray/ray-cluster.yaml
-test:
- pytest tests/
+	kubectl apply -f rag-core/deploy/k8s/

@@ -1,5 +1,5 @@
 from typing import List, Dict
-from services.api.app.clients.ray_llm import llm_client
+from services.api.app.clients.groq_llm import llm_client
 
 SYSTEM_PROMPT = """
 You are a Query Rewriter. 
@@ -27,7 +27,6 @@ async def rewrite_query(question: str, history: List[Dict[str, str]]) -> str:
     prompt = SYSTEM_PROMPT.format(history=history_str, question=question)
 
     try:
-        # Call the internal Ray LLM
         rewritten = await llm_client.chat_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.0 # Strict logic

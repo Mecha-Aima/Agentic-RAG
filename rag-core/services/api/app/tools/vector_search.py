@@ -1,5 +1,5 @@
 from services.api.app.clients.qdrant import qdrant_client
-from services.api.app.clients.ray_embed import embed_client
+from services.api.app.clients.cpu_embed import embed_client
 
 async def search_vector_tool(query: str) -> str:
     """

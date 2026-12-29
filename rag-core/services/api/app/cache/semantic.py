@@ -1,7 +1,7 @@
 import json
 import logging
 from typing import Optional
-from services.api.app.clients.ray_embed import embed_client
+from services.api.app.clients.cpu_embed import embed_client
 from services.api.app.clients.qdrant import qdrant_client
 from services.api.app.config import settings
 

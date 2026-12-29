@@ -2,8 +2,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from services.api.app.cache.redis import redis_client
 from services.api.app.clients.neo4j import neo4j_client
-from services.api.app.clients.ray_embed import embed_client
-from services.api.app.clients.ray_llm import llm_client
+from services.api.app.clients.cpu_embed import embed_client
+from services.api.app.clients.groq_llm import llm_client
 from services.api.app.observability import setup_observability
 from services.api.app.routes import chat, health, upload
 
