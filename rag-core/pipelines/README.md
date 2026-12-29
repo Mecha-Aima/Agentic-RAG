@@ -1,57 +1,36 @@
-# pipelines
+# Document ingestion
 
-Document **ingestion** (Ray) and **event-driven jobs** (Lambda → Ray) that populate the vector and graph databases used by the RAG API.
+The [Ray Data entry point](ingestion/main.py) reads binary PDF files with their paths, extracts text using Unstructured, and splits the text into overlapping chunks. From the same chunked dataset it computes CPU embeddings and extracts entities and relationships with Groq. The driver streams the two result sets to their indexers in batches.
 
----
+| Module | Responsibility |
+| --- | --- |
+| [`ingestion/loaders/pdf.py`](ingestion/loaders/pdf.py) and [`ingestion/chunking/splitter.py`](ingestion/chunking/splitter.py) | Parse PDFs and split text into chunks. The current entry point calls the PDF loader. |
+| [`ingestion/embedding/compute.py`](ingestion/embedding/compute.py) | Embed chunk text with the same 384-dimensional CPU model as the API. |
+| [`ingestion/graph/extractor.py`](ingestion/graph/extractor.py) | Ask Groq for JSON nodes and edges using the vocabulary in [`schema.py`](ingestion/graph/schema.py). |
+| [`ingestion/indexing/qdrant.py`](ingestion/indexing/qdrant.py) | Create the cosine collection if missing and write vectors with chunk text and source fields. Each write generates a new point ID. |
+| [`ingestion/indexing/neo4j.py`](ingestion/indexing/neo4j.py) | Merge entities by name and relationships by source, target, and type. |
 
-## Ingestion overview (`ingestion/`)
+## Run the job
 
-Ingestion turns raw files in S3 into **searchable chunks in Qdrant** and **entities/relationships in Neo4j**. The orchestrator is `main.py`: it uses **Ray Data** to scale I/O and CPU work, branches into two logical paths from the same chunked text, and writes to both backends.
+From the repository root, place text-based PDFs in `data/` and run `docker compose run --rm ingest`. Compose mounts that directory at `/data` and sets `PDF_STRATEGY=fast`. The [local development guide](../../docs/LOCAL_DEVELOPMENT.md#known-issues) records the current image startup and retrieval blockers.
 
-### End-to-end flow
+To run outside Compose, install [`requirements.txt`](requirements.txt), export the settings below, and run one of these commands from `rag-core/`:
 
-1. **Read from object storage** — `ray.data.read_binary_files` loads files from `s3://<bucket>/<prefix>` with paths preserved for provenance.
-2. **Parse and chunk** — `process_batch` (in `main.py`) uses loaders such as `loaders/pdf.py` to extract text and metadata (e.g. filename, page), then `chunking/splitter.py` splits text into overlapping segments (defaults are wired in code; `config.yaml` also describes chunking and collection settings for operators).
-3. **Branch A — Embeddings (vector index)** — `embedding/compute.py` defines `BatchEmbedder`, which calls `libs.embeddings.cpu.embed_texts` (**SentenceTransformer** `BAAI/bge-small-en-v1.5` on CPU). Each chunk gets a dense vector used only for semantic retrieval.
-4. **Branch B — Graph extraction** — `graph/extractor.py` defines `GraphExtractor`, which calls **Groq** with a prompt built from `graph/schema.py`. The model returns **JSON** with `nodes` (`id`, `type`) and `edges` (`source`, `target`, `type`) constrained to a fixed vocabulary of labels and relation types, so the graph stays consistent across documents.
-5. **Write vectors** — `indexing/qdrant.py` (`QdrantIndexer`) uses the synchronous `qdrant_client` to **upsert** points: each point has a UUID, the embedding vector, and a **payload** with chunk text and source metadata (e.g. filename, page) for citation-style retrieval.
-6. **Write graph** — `indexing/neo4j.py` (`Neo4jIndexer`) uses the Neo4j Python driver to run a **batch transaction**: it flattens `graph_nodes` / `graph_edges` from the Ray batch, then **MERGE**s `(:Entity {name})` nodes and **`RELATED`** relationships in Cypher so repeated runs are idempotent.
-
-The embedding path and graph path both start from the **same chunked dataset**; they are separate `map_batches` / `write_datasource` chains, so vector and graph indexing can be tuned independently (concurrency, batch sizes).
-
-### Configuration (`config.yaml`)
-
-YAML covers **chunking** (size, overlap, separators), **embedding** batch sizing, **graph** concurrency and schema enforcement flags, and **vector_db** (collection name and distance metric). Runtime overrides for hosts and credentials come from **environment variables** (see below).
-
-### Environment variables (ingestion / Ray workers)
-
-| Area | Variables | Role |
-|------|-----------|------|
-| **Qdrant** | `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_COLLECTION` | Target cluster and collection; must match what the API uses (`services/api/app/config.py`). |
-| **Neo4j** | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Bolt URL and credentials for graph writes. |
-| **Graph LLM** | `GROQ_API_KEY`, optional `GROQ_MODEL` | Required for `GraphExtractor`; model defaults to `llama-3.3-70b-versatile` if unset. |
-
-Ray is initialized with `ray.init(address="auto")` so workers can join an existing cluster (typical on the EC2 ingest host).
-
-### Entrypoint
-
-```text
-python -m pipelines.ingestion.main <bucket> <prefix>
+```bash
+python -m pipelines.ingestion.main /path/to/pdfs
+python -m pipelines.ingestion.main s3://my-bucket/documents/
+python -m pipelines.ingestion.main my-bucket documents/
 ```
 
-Arguments are the S3 bucket and key prefix to scan for files to process.
+The module calls `ray.init()`, which can start a local Ray instance or join a configured cluster. S3 input requires AWS credentials with read access. The entry point sets chunk size and batch parameters in Python. [`ingestion/config.yaml`](ingestion/config.yaml) is a reference file that the entry point does not load.
 
----
+| Settings | Purpose |
+| --- | --- |
+| `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_COLLECTION` | Vector destination. Use the same collection name in the API and ingestion. |
+| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Graph destination and credentials. |
+| `GROQ_API_KEY`, optional `GROQ_MODEL` | Graph extraction. The default model is `llama-3.3-70b-versatile`. |
+| `PDF_STRATEGY` | Unstructured parsing strategy. The loader defaults to `hi_res` outside Compose. |
 
-## Jobs (`jobs/`)
+## S3-triggered jobs
 
-### `s3_event_handler.py`
-
-**Lambda** entry point for S3 `ObjectCreated` notifications. For each record it derives the bucket and key, then submits work to the **Ray Job Submission HTTP API** (`RAY_ADDRESS`, default `http://127.0.0.1:8265`) so the heavy ingestion code runs on the Ray cluster, not inside Lambda.
-
-Requirements on the ingest host:
-
-- `rag-core` available at `RAG_CODE_ROOT` (default `/opt/rag-core`) on `PYTHONPATH`
-- A `.env` (or equivalent) with database URLs, Qdrant/Neo4j settings, `GROQ_API_KEY`, and AWS credentials as needed for S3/Ray
-
-Use this when new uploads to the documents bucket should **trigger ingestion automatically** in AWS.
+[`jobs/s3_event_handler.py`](jobs/s3_event_handler.py) handles S3 `ObjectCreated` notifications and submits the bucket and object key to the Ray Job Submission API. The Ray host needs the source tree at `RAG_CODE_ROOT` (default `/opt/rag-core`), a Python interpreter, and environment settings for S3, Groq, and the two stores. The Lambda uses `RAY_ADDRESS` as the job API URL. See the [AWS deployment notes](../../docs/AWS_DEPLOYMENT.md) for the infrastructure.

@@ -1,6 +1,6 @@
 # AWS deployment
 
-The stack ran on AWS and is now shut down to avoid ongoing cost. The code to rebuild it stays in this repo: Terraform in `rag-core/infra/terraform/` and Kubernetes manifests in `rag-core/deploy/k8s/`. To try the project, run it locally instead (see the README).
+The stack ran on AWS and is now shut down to avoid ongoing cost. The code to rebuild it stays in this repo: Terraform in `rag-core/infra/terraform/` and Kubernetes manifests in `rag-core/deploy/k8s/`. For local testing, see the [Docker Compose guide](LOCAL_DEVELOPMENT.md).
 
 ## What the Terraform builds
 
