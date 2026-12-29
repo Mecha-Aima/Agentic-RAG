@@ -14,6 +14,12 @@ class QdrantIndexer:
         self.collection_name = os.getenv("QDRANT_COLLECTION", "rag_collection")
         
         self.client = QdrantClient(host=host, port=port)
+        if self.collection_name not in {c.name for c in self.client.get_collections().collections}:
+            # 384 = BAAI/bge-small-en-v1.5 embedding size
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
+            )
         
     def write(self, batch: List[Dict[str, Any]]):
         """
@@ -23,7 +29,7 @@ class QdrantIndexer:
         
         for row in batch:
             # Skip if embedding failed
-            if "vector" not in row or not row["vector"]:
+            if row.get("vector") is None or len(row["vector"]) == 0:
                 continue
                 
             # Construct Payload (Metadata)
@@ -36,7 +42,7 @@ class QdrantIndexer:
             # Create Point
             points.append(models.PointStruct(
                 id=str(uuid.uuid4()), # Generate unique ID for the vector
-                vector=row["vector"],
+                vector=[float(x) for x in row["vector"]],
                 payload=payload
             ))
             

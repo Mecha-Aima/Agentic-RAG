@@ -1,5 +1,4 @@
-# docker-compose.yml — local dev only (production uses RDS, S3, AuraDB)
-version: "3.8"
+# docker-compose.yml — local run of the whole stack (production used RDS, S3, AuraDB)
 
 services:
   postgres:
@@ -35,6 +34,45 @@ services:
       - "7687:7687"
     volumes:
       - neo4j_data:/data
+
+  api:
+    build:
+      context: ./rag-core
+      dockerfile: services/api/Dockerfile
+    env_file: .env
+    environment: &local_hosts
+      DATABASE_URL: postgresql+asyncpg://ragadmin:mypassword@postgres:5432/rag_db
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: mypassword
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+      - neo4j
+
+  # One-shot job: docker compose run --rm ingest
+  ingest:
+    profiles: ["ingest"]
+    build:
+      context: ./rag-core
+      dockerfile: pipelines/Dockerfile
+    env_file: .env
+    environment:
+      <<: *local_hosts
+      PDF_STRATEGY: fast
+    command: ["/data"]
+    volumes:
+      - ./data:/data:ro
+    shm_size: 2gb
+    depends_on:
+      - qdrant
+      - neo4j
 
 volumes:
   pg_data:

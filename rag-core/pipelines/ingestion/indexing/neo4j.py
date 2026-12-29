@@ -18,8 +18,7 @@ class Neo4jIndexer:
 
     def write(self, batch: List[Dict[str, Any]]):
         """
-        Called by Ray Data `write_datasource`.
-        Receives a list of rows (dicts).
+        Receives a list of rows (dicts) from the ingestion driver.
         """
         # 1. Flatten the batch into lists of all nodes and edges
         all_nodes = []

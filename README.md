@@ -11,7 +11,7 @@ Production-oriented **Agentic Retrieval-Augmented Generation (RAG)** platform th
 
 The repository is organized around `rag-core/` (application code), with root-level tooling for local development (`docker-compose.yml`, `.env.example`, `Makefile`).
 
-> **Status:** the AWS deployment is shut down to avoid ongoing cost. The Terraform and Kubernetes code stays as a reference, and the stack runs locally with the steps below.
+> **Status:** the AWS deployment is shut down to avoid ongoing cost; [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md) covers what it built and why. The whole stack runs locally with Docker Compose (below).
 
 ---
 
@@ -45,7 +45,8 @@ At query time, the API agent can combine vector context, graph context, and opti
 
 ```text
 .
-├── docker-compose.yml          # Local Postgres, Redis, Qdrant, Neo4j
+├── docker-compose.yml          # Local stack: databases, API, and an ingest job
+├── docs/AWS_DEPLOYMENT.md      # What the Terraform built and why it is shut down
 ├── .env.example                # Example environment configuration
 ├── scripts/                    # Utilities (S3 bulk upload, docs scraping)
 └── rag-core/
@@ -95,7 +96,26 @@ The original design served the LLM and embeddings with Ray Serve and vLLM. To fi
 
 ---
 
-## Local development quickstart
+## Run it locally with Docker Compose
+
+Needs Docker and a Groq API key. The first build downloads PyTorch and the embedding model, so it takes a while.
+
+```bash
+cp .env.example .env              # set GROQ_API_KEY; the rest works as is for local use
+docker compose up -d --build      # Postgres, Redis, Qdrant, Neo4j and the API on :8000
+
+mkdir -p data && cp /path/to/your/*.pdf data/
+docker compose run --rm ingest    # parses, embeds and graphs ./data into Qdrant and Neo4j
+
+TOKEN=$(docker compose exec -T api python -c "from jose import jwt; from services.api.app.config import settings; print(jwt.encode({'sub': 'demo'}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM))")
+curl -N -X POST localhost:8000/api/v1/chat/stream \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message": "What do these documents say about X?"}'
+```
+
+The chat endpoint streams NDJSON: a `status` line per agent step, then the `answer`. Locally, ingestion parses PDFs with unstructured's `fast` strategy (`PDF_STRATEGY`) instead of OCR, and the upload endpoint, which issues S3 URLs, stays unused. Neo4j's browser is at `localhost:7474` (`neo4j` / `mypassword`) for a look at the extracted graph.
+
+## Local development quickstart (API outside Docker)
 
 ### 1) Start infrastructure dependencies
 
@@ -167,7 +187,7 @@ From `rag-core/`:
 python -m pipelines.ingestion.main <bucket> <prefix>
 ```
 
-This scans `s3://<bucket>/<prefix>`, processes files, and updates both Qdrant and Neo4j. It runs as a Ray Data job on an existing Ray cluster (`ray.init(address="auto")`), so locally run `pip install "ray[data]==2.9.0"` and `ray start --head` first. It reads from S3, so it needs a bucket and AWS credentials.
+This scans `s3://<bucket>/<prefix>`, processes files, and updates both Qdrant and Neo4j. With one argument it takes a local folder or a full URI instead (`python -m pipelines.ingestion.main ./data`). It runs as a Ray Data job: submitted through the Ray job API it joins that cluster, and run directly it starts a local Ray. Its dependencies are in `rag-core/pipelines/requirements.txt`.
 
 For event-driven ingestion in AWS, use `pipelines/jobs/s3_event_handler.py` with S3 notifications and Ray Job Submission API.
 
@@ -179,7 +199,7 @@ For event-driven ingestion in AWS, use `pipelines/jobs/s3_event_handler.py` with
 - **Kubernetes manifests**: `rag-core/deploy/k8s/` (`make deploy`). API, Qdrant, Redis and the sandbox with its network policy, applied to K3s on the EC2 host.
 - **Neo4j** runs outside AWS on AuraDB Free.
 
-All of this creates billable resources, which is why the deployment is currently shut down.
+All of this creates billable resources, which is why the deployment is currently shut down. Details: [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md).
 
 ---
 
