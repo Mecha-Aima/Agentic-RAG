@@ -28,7 +28,7 @@ The module calls `ray.init()`, which can start a local Ray instance or join a co
 | --- | --- |
 | `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_COLLECTION` | Vector destination. Use the same collection name in the API and ingestion. |
 | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Graph destination and credentials. |
-| `GROQ_API_KEY`, optional `GROQ_MODEL` | Graph extraction. The default model is `llama-3.3-70b-versatile`. |
+| `GROQ_API_KEY`, optional `GROQ_MODEL` | Graph extraction. The default model is `openai/gpt-oss-20b`. |
 | `PDF_STRATEGY` | Unstructured parsing strategy. The loader defaults to `hi_res` outside Compose. |
 
 ## S3-triggered jobs

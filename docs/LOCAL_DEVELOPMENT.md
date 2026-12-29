@@ -1,6 +1,6 @@
 # Local development with Docker Compose
 
-Run the commands from the repository root. You need Docker with Compose and a live Groq API key for LLM requests. The first API build installs PyTorch, and startup downloads `BAAI/bge-small-en-v1.5`.
+Run the commands from the repository root. You need Docker with Compose and a live Groq API key for LLM requests. The Dockerfiles select CPU-only PyTorch wheels for Linux ARM64 and x86-64. The first API startup downloads `BAAI/bge-small-en-v1.5`.
 
 ## Configure and start
 
@@ -11,9 +11,9 @@ docker compose --profile ingest config --quiet
 docker compose up -d postgres redis qdrant neo4j
 ```
 
-Set `GROQ_API_KEY` and a local `JWT_SECRET_KEY` in `.env` before starting the API. Compose supplies service hostnames for the four backing services. The example S3 bucket value can stay in place for local PDF ingestion and chat. Presigned uploads require a real S3 bucket and AWS credentials.
+Set `GROQ_API_KEY` and a local `JWT_SECRET_KEY` in `.env` before starting the API. Both the API and ingestion use `GROQ_MODEL` when set and default to `openai/gpt-oss-20b`. If Groq returns `model_not_found`, pick a model available to your key and recreate the API container. Compose supplies service hostnames for the four backing services. The example S3 bucket value can stay in place for local PDF ingestion and chat. Presigned uploads require a real S3 bucket and AWS credentials.
 
-Check the services directly before starting the API. Compose can report a container running before the application inside it accepts connections. Retry a probe if the service is still starting.
+Compose waits for the backing-service health checks before starting the API. The API creates the Neo4j `entity_index` and the Qdrant `semantic_cache` collection on local startup, preserving existing data. The commands below also let you probe the four backing services directly.
 
 ```bash
 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U ragadmin -d rag_db
@@ -27,7 +27,7 @@ curl -fsS http://localhost:8000/health/readiness
 
 Use `docker compose logs --tail 100 api` if startup is slow or fails. The Compose file publishes ports on the host and uses development database credentials. Run it on a trusted development machine.
 
-To run the API on your host instead, leave the four backing services in Compose, create and activate a Python 3.11 virtual environment, then run `python -m pip install -r rag-core/services/api/requirements.txt` and `make dev`. The host API and the Compose API both default to port 8000.
+To run the API on your host instead, leave the four backing services in Compose, create and activate a Python 3.11 virtual environment, then run `python -m pip install -r rag-core/services/api/requirements.txt` and `INITIALIZE_LOCAL_STORES=true make dev`. The host API and the Compose API both default to port 8000.
 
 ## Ingest a PDF and try chat
 
@@ -36,7 +36,7 @@ The ingestion job mounts `./data` read-only and uses the `fast` PDF strategy. Se
 ```bash
 mkdir -p data
 # Copy a text-based PDF you can use for testing into data/.
-docker compose run --rm ingest
+docker compose run --rm --build ingest
 
 TOKEN=$(docker compose exec -T api python -c "from jose import jwt; from services.api.app.config import settings; print(jwt.encode({'sub': 'demo'}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM))")
 curl -fsS -N http://localhost:8000/api/v1/chat/stream \
@@ -47,17 +47,15 @@ curl -fsS -N http://localhost:8000/api/v1/chat/stream \
 
 A response can contain an `answer` even when retrieval failed. Check the retrieval status and API logs for skipped searches, then verify that the answer uses the expected source. A response can also include an NDJSON `error` event after HTTP 200.
 
+## Verification
+
+On Apple Silicon, both Compose configurations validated and all ten retrieval tests passed. The CPU API started against a fresh Compose project. The new Neo4j index reached `ONLINE` and the Qdrant cache collection used 384-dimensional cosine vectors. Repeating setup succeeded.
+
+A cached-image smoke test extracted text from a synthetic PDF and passed it through the project chunker, embedder, graph extractor, and indexers. Authenticated chat searched three query variants, found four hits across the two stores, returned a citation to `smoke.pdf`, and served the repeat request from cache. The repeatable test used a Groq stub. A separate live Groq check with `openai/gpt-oss-20b` extracted entities and a relationship from the synthetic text and produced an answer citing the PDF.
+
 ## Known issues
 
-The local smoke test ran on Apple Silicon with Docker Desktop. Compose validation, all four backing-service probes, and eight retrieval unit tests passed. A temporary CPU-only API build passed liveness, readiness, JWT authentication, and chat history persistence with a local Groq stub. The default API build was stopped during slow dependency downloads, and live Groq was untested.
-
-| Symptom | What the smoke test found |
-| --- | --- |
-| Ingestion exits before parsing a PDF | The original image built, but importing OpenCV failed on missing `libGL.so.1`. Adding runtime libraries in a disposable container exposed missing `matplotlib`. A separate import check found that the resolved PyArrow build required NumPy 2 while ingestion pins NumPy below 2. |
-| Qdrant has points but retrieval returns zero vector hits | The indexer writes a top-level `filename`. The retriever reads `metadata.filename` and skips searches that raise `KeyError('metadata')`. |
-| Graph search is skipped | Fresh Neo4j lacks the `entity_index` full-text index used by the API. Direct graph writes succeeded. |
-| Semantic caching logs failed reads and writes | Fresh Qdrant lacks the `semantic_cache` collection used by the API. |
-| Image builds download CUDA packages on Apple Silicon | The default dependency resolution selected a CUDA-enabled PyTorch wheel even though the application runs embeddings on CPU. |
+The final Dockerfile revisions and the full Ray PDF job still need a clean build and runtime check. The cached CPU API image passed its dependency check after removing an unused build-time wheel package in a disposable container. The previous image failed during PDF loader import. The dependency fixes are in the Dockerfile and requirements, and the smoke test above used the cached images and exercised the pipeline components separately.
 
 ## Stop the stack
 
