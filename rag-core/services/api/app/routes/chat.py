@@ -115,11 +115,18 @@ async def chat_stream(
                 node_data = event[node_name]
                 
                 # Emit Status Update
+                info = f"Completed step: {node_name}"
+                trace = node_data.get("retrieval_trace") if isinstance(node_data, dict) else None
+                if trace:
+                    info = (
+                        f"Searched {trace['variants']} queries across vector and graph: "
+                        f"{trace['hits']} hits, {trace['kept']} kept after fusion"
+                    )
                 yield json.dumps({
                     "type": "status", 
                     "node": node_name, 
                     "session_id": session_id,
-                    "info": f"Completed step: {node_name}"
+                    "info": info
                 }) + "\n"
 
                 # Capture Final Answer from Responder Node

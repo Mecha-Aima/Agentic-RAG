@@ -39,6 +39,32 @@ At query time, the API agent can combine vector context, graph context, and opti
 `Client` → `FastAPI /api/v1/chat/stream` → `LangGraph nodes (planner/tool/retriever/responder)` →  
 `Qdrant + Neo4j (+ optional tools)` → `streamed NDJSON answer`
 
+### How retrieval works
+
+The retriever searches with several versions of the question at once and merges what comes back.
+
+```text
+question ─┬─ planner's query ───────────┬─ vector search (Qdrant)
+          ├─ rewrite using chat history ┼─ vector search
+          ├─ HyDE passage ──────────────┴─ vector search
+          └─ planner's query ──────────── graph search (Neo4j)
+                                   │
+                    reciprocal rank fusion (top 8) → responder
+```
+
+1. The rewrite and the HyDE passage are made with two parallel Groq calls. A follow-up like "how do they restart?" becomes a standalone query.
+2. All searches run concurrently. Each has a timeout, and a search that fails or runs over is skipped, so one slow store never blocks the answer.
+3. Reciprocal rank fusion scores each passage by the sum of `1 / (60 + rank)` over every list it appears in, so passages several searches agree on rise to the top.
+4. The stream reports what happened, for example `Searched 3 queries across vector and graph: 14 hits, 8 kept after fusion`.
+
+Set `RETRIEVAL_USE_REWRITE=false` and `RETRIEVAL_USE_HYDE=false` to fall back to a single query. To measure the difference on your own documents, edit `rag-core/services/api/eval/questions.jsonl` so each `source` matches part of the file name that answers it, then run:
+
+```bash
+docker compose exec api python -m services.api.eval.hit_at_k
+```
+
+Tests use stand-in clients, so they need only pytest: `pip install -r rag-core/services/api/requirements-dev.txt && make test`.
+
 ---
 
 ## Repository structure
@@ -174,6 +200,7 @@ Health endpoints:
 | Neo4j | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` |
 | AWS/S3 | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` |
 | LLM/tooling | `GROQ_API_KEY`, `TAVILY_API_KEY` |
+| Retrieval | `RETRIEVAL_USE_REWRITE`, `RETRIEVAL_USE_HYDE`, `RETRIEVAL_TOP_K`, `FUSION_TOP_N`, `RETRIEVAL_TIMEOUT_S` |
 
 > Keep API and ingestion configuration aligned (especially Qdrant collection and Neo4j credentials), or retrieval will not see newly ingested data.
 

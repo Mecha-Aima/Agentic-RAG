@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     QDRANT_PORT: int = 6333
     QDRANT_COLLECTION: str = "rag_collection"
 
+    # Retrieval: query variants searched in parallel, fused with reciprocal rank fusion
+    RETRIEVAL_USE_REWRITE: bool = True
+    RETRIEVAL_USE_HYDE: bool = True
+    RETRIEVAL_TOP_K: int = 5
+    FUSION_TOP_N: int = 8
+    RETRIEVAL_TIMEOUT_S: float = 8.0
+
     # Graph DB (Neo4j AuraDB Free recommended)
     NEO4J_URI: str = "bolt://localhost:7687"
     NEO4J_USER: str = "neo4j"
