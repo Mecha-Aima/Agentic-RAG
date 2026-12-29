@@ -9,10 +9,5 @@ class BatchEmbedder:
     """
 
     def __call__(self, batch: Dict[str, Any]) -> Dict[str, Any]:
-        texts = batch["text"]
-        try:
-            embeddings = embed_texts(texts)
-            batch["vector"] = embeddings
-            return batch
-        except Exception as e:
-            raise e
+        batch["vector"] = embed_texts(list(batch["text"]))
+        return batch
