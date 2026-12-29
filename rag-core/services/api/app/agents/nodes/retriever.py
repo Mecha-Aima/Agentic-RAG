@@ -8,6 +8,7 @@ from services.api.app.agents.state import AgentState
 from services.api.app.clients.cpu_embed import embed_client
 from services.api.app.clients.neo4j import neo4j_client
 from services.api.app.clients.qdrant import qdrant_client
+from services.api.app.clients.qdrant_payload import source_fields
 from services.api.app.config import settings
 from services.api.app.enhancers.hyde import generate_hypothetical_document
 from services.api.app.enhancers.query_rewriter import rewrite_query
@@ -54,10 +55,17 @@ async def _variants(state: AgentState) -> List[str]:
 
 async def _vector_hits(vector: List[float]) -> List[Hit]:
     results = await qdrant_client.search(vector=vector, limit=settings.RETRIEVAL_TOP_K)
-    return [
-        {"text": f"{r.payload['text']} [Source: {r.payload['metadata']['filename']}]", "source": "vector"}
-        for r in results
-    ]
+    hits: List[Hit] = []
+    for result in results:
+        payload = result.payload or {}
+        text = payload.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        filename, _ = source_fields(payload)
+        if filename:
+            text = f"{text} [Source: {filename}]"
+        hits.append({"text": text, "source": "vector"})
+    return hits
 
 
 async def _graph_hits(query: str) -> List[Hit]:

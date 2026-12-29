@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 from services.api.app.agents.nodes import retriever
 
@@ -65,3 +66,43 @@ def test_flags_off_means_single_query(stack, monkeypatch):
 def test_graph_query_is_lucene_escaped(stack):
     run({**STATE, "current_query": "what is k8s:pod (v1)?"})
     assert stack.neo4j.params[0]["query"] == r"what is k8s\:pod \(v1\)\?"
+
+
+def test_fuses_indexer_and_legacy_payloads_with_missing_metadata(stack, monkeypatch):
+    async def search(vector, limit):
+        if vector[0] != 0.0:
+            return []
+        return [
+            SimpleNamespace(payload={"text": "current passage", "filename": "current.pdf", "page": 2}),
+            SimpleNamespace(payload={"text": "legacy passage", "metadata": {"filename": "legacy.pdf"}}),
+            SimpleNamespace(payload={"text": "uncited passage", "metadata": None}),
+        ]
+
+    monkeypatch.setattr(stack.qdrant, "search", search)
+    out = run()
+    assert out["documents"] == [
+        "current passage [Source: current.pdf]",
+        "legacy passage [Source: legacy.pdf]",
+        "uncited passage",
+    ]
+    assert out["retrieval_trace"]["failed"] == []
+
+
+def test_vector_tool_cites_flat_and_legacy_points(stack, monkeypatch):
+    from services.api.app.tools import vector_search
+
+    async def search(vector, limit):
+        return [
+            SimpleNamespace(payload={"text": "current", "filename": "current.pdf", "page": 0}),
+            SimpleNamespace(payload={"text": "legacy", "metadata": {"filename": "legacy.pdf", "page_number": 3}}),
+        ]
+
+    async def embed(query):
+        return [1.0]
+
+    monkeypatch.setattr(stack.qdrant, "search", search)
+    monkeypatch.setattr(vector_search, "qdrant_client", stack.qdrant)
+    monkeypatch.setattr(vector_search.embed_client, "embed_query", embed, raising=False)
+    result = asyncio.run(vector_search.search_vector_tool("query"))
+    assert "[Source: current.pdf, Page: 0]" in result
+    assert "[Source: legacy.pdf, Page: 3]" in result
