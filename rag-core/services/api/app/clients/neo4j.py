@@ -36,7 +36,7 @@ class Neo4jClient:
         Executes a Cypher query and returns the results.
         """
         if not self._driver:
-            await self.connect()
+            self.connect()
             
         async with self._driver.session() as session:
             result = await session.run(cypher_query, parameters or {})

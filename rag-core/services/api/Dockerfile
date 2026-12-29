@@ -1,6 +1,6 @@
 # Build from repository root: rag-core/
 #   docker build -f services/api/Dockerfile -t rag-api:latest .
-FROM python:3.11-slim
+FROM python:3.11-slim-trixie
 
 WORKDIR /app
 ENV PYTHONPATH=/app
@@ -12,7 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY services/api/requirements.txt ./services/api/requirements.txt
-RUN pip install --no-cache-dir -r ./services/api/requirements.txt
+COPY --from=ghcr.io/astral-sh/uv:0.9.27 /uv /bin/uv
+COPY libs/embeddings/requirements-cpu.txt ./requirements-cpu.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    UV_HTTP_TIMEOUT=120 uv pip install --system -r ./services/api/requirements.txt -r requirements-cpu.txt \
+    && uv pip uninstall --system wheel \
+    && python -m pip check
 
 COPY services/api/ ./services/api/
 COPY libs/ ./libs/

@@ -1,7 +1,7 @@
 import json
 import logging
 from services.api.app.agents.state import AgentState
-from services.api.app.clients.ray_llm import llm_client
+from services.api.app.clients.groq_llm import llm_client
 
 logger = logging.getLogger(__name__)
 

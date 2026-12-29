@@ -1,0 +1,10 @@
+{"question": "What happens to a pod's containers when one of them exits with an error?", "source": "pod"}
+{"question": "How do I roll back a Deployment to an earlier revision?", "source": "deployment"}
+{"question": "What is the difference between a ClusterIP and a NodePort Service?", "source": "service"}
+{"question": "How can a container read values from a ConfigMap as environment variables?", "source": "configmap"}
+{"question": "Are Secrets encrypted at rest by default?", "source": "secret"}
+{"question": "What access modes can a PersistentVolume have?", "source": "persistent"}
+{"question": "How does an Ingress route traffic to different Services by path?", "source": "ingress"}
+{"question": "Which objects are not namespaced?", "source": "namespace"}
+{"question": "How do I give a user read-only access to pods in one namespace?", "source": "rbac"}
+{"question": "What metric does the HorizontalPodAutoscaler use by default?", "source": "autoscal"}

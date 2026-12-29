@@ -11,7 +11,7 @@ from pipelines.ingestion.indexing.neo4j import Neo4jIndexer
 from pipelines.ingestion.indexing.qdrant import QdrantIndexer
 from pipelines.ingestion.loaders.pdf import parse_pdf_bytes
 
-ray.init(address="auto")
+ray.init()  # joins RAY_ADDRESS when submitted as a Ray job, else starts a local Ray
 
 logger = logging.getLogger(__name__)
 
@@ -34,17 +34,27 @@ def process_batch(batch: Dict[str, Any]) -> Dict[str, Any]:
     return {"text": [r["text"] for r in results], "metadata": [r["metadata"] for r in results]}
 
 
-def main(bucket_name: str, prefix: str) -> None:
-    ds = ray.data.read_binary_files(
-        paths=f"s3://{bucket_name}/{prefix}",
-        include_paths=True,
-    )
+def write_rows(ds: Any, indexer: Any, size: int = 256) -> None:
+    """Stream dataset rows to an indexer in batches from the driver."""
+    rows = []
+    for row in ds.iter_rows():
+        rows.append(dict(row))
+        if len(rows) == size:
+            indexer.write(rows)
+            rows = []
+    if rows:
+        indexer.write(rows)
+
+
+def main(paths: str) -> None:
+    """Ingest PDFs from an s3:// URI or a local folder into Qdrant and Neo4j."""
+    ds = ray.data.read_binary_files(paths=paths, include_paths=True)
 
     chunked_ds = ds.map_batches(
         process_batch,
         batch_size=10,
         num_cpus=1,
-    )
+    ).materialize()
 
     vector_ds = chunked_ds.map_batches(
         BatchEmbedder,
@@ -60,8 +70,8 @@ def main(bucket_name: str, prefix: str) -> None:
         batch_size=2,
     )
 
-    vector_ds.write_datasource(QdrantIndexer())
-    graph_ds.write_datasource(Neo4jIndexer())
+    write_rows(vector_ds, QdrantIndexer())
+    write_rows(graph_ds, Neo4jIndexer())
 
     print("Ingestion Job Completed Successfully.")
 
@@ -69,4 +79,4 @@ def main(bucket_name: str, prefix: str) -> None:
 if __name__ == "__main__":
     import sys
 
-    main(sys.argv[1], sys.argv[2])
+    main(f"s3://{sys.argv[1]}/{sys.argv[2]}" if len(sys.argv) == 3 else sys.argv[1])

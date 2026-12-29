@@ -20,3 +20,6 @@ class AgentState(TypedDict):
 
     tool_choice: NotRequired[str]
     tool_input: NotRequired[str]
+
+    # What the retriever searched: query variants, hits, hits kept after fusion, failed searches
+    retrieval_trace: NotRequired[dict]

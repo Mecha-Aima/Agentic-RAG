@@ -11,7 +11,7 @@ from services.api.app.auth.jwt import get_current_user
 # Import classes for type hinting
 from services.api.app.cache.semantic import SemanticCache, semantic_cache as global_cache
 from services.api.app.memory.postgres import PostgresMemory, postgres_memory as global_memory
-from services.api.app.clients.ray_llm import RayLLMClient, llm_client as global_llm
+from services.api.app.clients.groq_llm import GroqLLMClient, llm_client as global_llm
 from services.api.app.agents.graph import agent_app
 from services.api.app.agents.state import AgentState
 
@@ -28,7 +28,7 @@ def get_semantic_cache() -> SemanticCache:
 def get_memory() -> PostgresMemory:
     return global_memory
 
-def get_llm_client() -> RayLLMClient:
+def get_llm_client() -> GroqLLMClient:
     return global_llm
 
 # --- Schemas ---
@@ -46,7 +46,7 @@ async def chat_stream(
     # Inject dependencies via FastAPI Depends
     cache: SemanticCache = Depends(get_semantic_cache),
     memory: PostgresMemory = Depends(get_memory),
-    llm: RayLLMClient = Depends(get_llm_client)
+    llm: GroqLLMClient = Depends(get_llm_client)
 ):
     """
     Main Chat Endpoint (Streaming).
@@ -115,11 +115,18 @@ async def chat_stream(
                 node_data = event[node_name]
                 
                 # Emit Status Update
+                info = f"Completed step: {node_name}"
+                trace = node_data.get("retrieval_trace") if isinstance(node_data, dict) else None
+                if trace:
+                    info = (
+                        f"Searched {trace['variants']} queries across vector and graph: "
+                        f"{trace['hits']} hits, {trace['kept']} kept after fusion"
+                    )
                 yield json.dumps({
                     "type": "status", 
                     "node": node_name, 
                     "session_id": session_id,
-                    "info": f"Completed step: {node_name}"
+                    "info": info
                 }) + "\n"
 
                 # Capture Final Answer from Responder Node

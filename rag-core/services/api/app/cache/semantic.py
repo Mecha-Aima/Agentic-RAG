@@ -1,11 +1,11 @@
-import json
 import logging
 from typing import Optional
-from services.api.app.clients.ray_embed import embed_client
+from services.api.app.clients.cpu_embed import embed_client
 from services.api.app.clients.qdrant import qdrant_client
 from services.api.app.config import settings
 
 logger = logging.getLogger(__name__)
+CACHE_COLLECTION = "semantic_cache"
 
 class SemanticCache:
     """
@@ -24,7 +24,7 @@ class SemanticCache:
             # 2. Search in a specific 'cache' collection in Qdrant 
             # (or Redis Vector if configured)
             results = await qdrant_client.client.search(
-                collection_name="semantic_cache",
+                collection_name=CACHE_COLLECTION,
                 query_vector=vector,
                 limit=1,
                 with_payload=True,
@@ -53,7 +53,7 @@ class SemanticCache:
             from qdrant_client.http import models
             
             await qdrant_client.client.upsert(
-                collection_name="semantic_cache",
+                collection_name=CACHE_COLLECTION,
                 points=[
                     models.PointStruct(
                         id=str(uuid.uuid4()),

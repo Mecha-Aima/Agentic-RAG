@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 class CPUEmbedClient:
     """
-    In-process CPU embeddings (replaces Ray Serve embed service).
+    In-process CPU embeddings.
     """
 
     async def start(self) -> None:
@@ -28,5 +28,4 @@ class CPUEmbedClient:
         return await asyncio.to_thread(embed_texts, texts)
 
 
-RayEmbedClient = CPUEmbedClient
 embed_client = CPUEmbedClient()

@@ -1,5 +1,6 @@
 from services.api.app.clients.qdrant import qdrant_client
-from services.api.app.clients.ray_embed import embed_client
+from services.api.app.clients.qdrant_payload import source_fields
+from services.api.app.clients.cpu_embed import embed_client
 
 async def search_vector_tool(query: str) -> str:
     """
@@ -19,10 +20,10 @@ async def search_vector_tool(query: str) -> str:
         # 3. Format Output
         formatted = ""
         for r in results:
-            meta = r.payload.get("metadata", {})
-            filename = meta.get("filename", "Unknown")
-            page = meta.get("page_number", "N/A")
-            formatted += f"- Content: {r.payload.get('text', '')[:200]}... [Source: {filename}, Page: {page}]\n"
+            payload = r.payload or {}
+            filename, page = source_fields(payload)
+            excerpt = str(payload.get("text") or "")[:200]
+            formatted += f"- Content: {excerpt}... [Source: {filename or 'Unknown'}, Page: {page if page is not None else 'N/A'}]\n"
             
         return formatted
         
